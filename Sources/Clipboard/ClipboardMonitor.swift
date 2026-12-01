@@ -18,6 +18,8 @@ final class ClipboardMonitor {
     private let ignoredSourceBundleIDs: @MainActor () -> Set<String>
     /// Whether recording is stopped ("Pause" in the menu). Asked at every copy; nil is never.
     var isPaused: (@MainActor () -> Bool)?
+    /// Whether this Mac syncs with others. Asked at every copy that comes from another device; nil is never.
+    var isSyncEnabled: (@MainActor () -> Bool)?
 
     /// `concealedSourceBundleIDs`: the apps whose copies are kept hidden; `ignoredSourceBundleIDs`: the apps nothing
     /// is copied from. Both asked at every copy, so a change in the settings counts from the next one.
@@ -61,6 +63,8 @@ final class ClipboardMonitor {
     private func poll() {
         let recentSourceBundleIDs = recentlyDeactivated
         recentlyDeactivated.removeAll()
+        // Here and not on a timer of their own: this one already runs twice a second.
+        captures.deliverHeld(now: ProcessInfo.processInfo.systemUptime)
         guard changes.hasCopyToRead(changeCount: pasteboard.changeCount, isPaused: { isPaused?() == true }) else {
             return
         }
@@ -77,14 +81,21 @@ final class ClipboardMonitor {
         guard classification != .ignore, let capture = readCapture() else {
             return
         }
-        let source = SourceApp(bundleID: frontApp?.bundleIdentifier, name: frontApp?.localizedName)
-        captures.add(capture, source: source, concealed: classification == .concealed)
-        Self.logger.debug("Read a copy, concealed=\(classification == .concealed)")
+        let source = PasteboardClassifier.source(
+            types: types, frontApp: SourceApp(bundleID: frontApp?.bundleIdentifier, name: frontApp?.localizedName)
+        )
+        let heldUntil = PasteboardClassifier.waitsForSync(classification, isSyncEnabled: isSyncEnabled?() == true)
+            ? ProcessInfo.processInfo.systemUptime + Config.remoteCopyHold
+            : nil
+        captures.add(capture, source: source, concealed: classification == .concealed, heldUntil: heldUntil)
+        Self.logger.debug("Read a copy, concealed=\(classification == .concealed), held=\(heldUntil != nil)")
     }
 
-    /// Adds the copies still being converted (at quit).
+    /// Adds the copies still being converted, and the ones from another device still waiting for the sync (at
+    /// quit).
     func flush() {
         captures.flush()
+        captures.deliverHeld(now: .infinity)
     }
 
     /// Text wins over image, unless the text is blank. Only read here: a TIFF is converted later, off the main thread.

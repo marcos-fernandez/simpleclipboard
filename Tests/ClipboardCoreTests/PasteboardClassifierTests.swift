@@ -27,6 +27,67 @@ struct PasteboardClassifierTests {
         #expect(classify(types: plainText, sourceBundleID: "com.apple.Safari") == .normal)
     }
 
+    // Universal Clipboard handing over a copy made on another device: the app in front here is not where it was
+    // copied (with the screen locked it is the login window), so nothing that goes by that app applies.
+    @Test(arguments: ["com.apple.Safari", "com.apple.loginwindow", "com.1password.1password", nil])
+    func whatWasCopiedOnAnotherDeviceIsToldApartWhateverIsInFront(sourceBundleID: String?) {
+        let remote = plainText.union([Config.remoteClipboardType])
+        #expect(classify(types: remote, sourceBundleID: sourceBundleID) == .remote)
+        #expect(PasteboardClassifier.isRemote(types: remote))
+        #expect(!PasteboardClassifier.isRemote(types: plainText))
+        // As macOS writes it: another spelling would let every such copy through as one made here.
+        #expect(Config.remoteClipboardType == "com.apple.is-remote-clipboard")
+    }
+
+    @Test func whatWasCopiedOnAnotherDeviceIsNotIgnoredForTheAppInFront() {
+        let remote = plainText.union([Config.remoteClipboardType])
+        let ignored: Set<String> = ["com.example.Ignored"]
+        #expect(
+            classify(types: remote, sourceBundleID: "com.example.Ignored", ignoredSourceBundleIDs: ignored) == .remote
+        )
+    }
+
+    // The polling race of the apps in front does not apply either: none of them is where it was copied.
+    @Test func whatWasCopiedOnAnotherDeviceIsNotTakenForACopyOfAnAppThatJustLeftTheFront() {
+        let remote = plainText.union([Config.remoteClipboardType])
+        #expect(
+            classify(
+                types: remote, sourceBundleID: "com.apple.Safari", recentSourceBundleIDs: ["com.1password.1password"]
+            ) == .remote
+        )
+    }
+
+    @Test func aCopyIsNamedAfterTheAppInFrontButNotOneFromAnotherDevice() {
+        let safari = SourceApp(bundleID: "com.apple.Safari", name: "Safari")
+        let remote = plainText.union([Config.remoteClipboardType])
+
+        #expect(PasteboardClassifier.source(types: plainText, frontApp: safari) == safari)
+        #expect(
+            PasteboardClassifier.source(types: remote, frontApp: safari)
+                == SourceApp(bundleID: nil, name: "Universal Clipboard")
+        )
+    }
+
+    // Only what the sync may bring waits for it: not a copy made here, not a concealed one (it never leaves the
+    // Mac it is on), and nothing at all on a Mac that does not sync.
+    @Test func onlyACopyFromAnotherDeviceWaitsAndOnlyWithSyncOn() {
+        #expect(PasteboardClassifier.waitsForSync(.remote, isSyncEnabled: true))
+        #expect(!PasteboardClassifier.waitsForSync(.remote, isSyncEnabled: false))
+        #expect(!PasteboardClassifier.waitsForSync(.normal, isSyncEnabled: true))
+        #expect(!PasteboardClassifier.waitsForSync(.concealed, isSyncEnabled: true))
+    }
+
+    // A password copied on the other device: hidden here too, and it never leaves this Mac.
+    @Test func aConcealedCopyFromAnotherDeviceIsConcealed() {
+        let types = plainText.union([Config.remoteClipboardType, Config.concealedType])
+        #expect(classify(types: types, sourceBundleID: "com.apple.Safari") == .concealed)
+    }
+
+    @Test func whatTheAppItselfPastedIsIgnoredEvenFromAnotherDevice() {
+        let types = plainText.union([Config.remoteClipboardType, Config.ownMarkerType])
+        #expect(classify(types: types, sourceBundleID: "com.apple.Safari") == .ignore)
+    }
+
     @Test func concealedMarkerMakesItemConcealedWhateverTheSource() {
         // 1Password's browser extension copies from the browser, not from 1Password.
         let types = plainText.union([Config.concealedType])

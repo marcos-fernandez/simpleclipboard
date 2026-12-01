@@ -231,6 +231,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.isPaused = { [weak self] in
             self?.isPaused ?? false
         }
+        monitor.isSyncEnabled = { [weak self] in
+            self?.sync?.isEnabled ?? false
+        }
         monitor.start()
 
         let purgeTimer = Timer(timeInterval: Config.purgeInterval, repeats: true) { [weak self] _ in
