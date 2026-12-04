@@ -478,7 +478,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshStatusIcon() {
         let hasUpdate = availableUpdate != nil
         let isOnPause = isPaused
-        let plain = "doc.on.clipboard"
         let states = [
             hasUpdate
                 ? "update available"
@@ -488,30 +487,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 : nil,
         ].compactMap { $0 }
         let description = ([Config.appName] + states).joined(separator: ", ")
-        var icon = NSImage(
-            systemSymbolName: hasUpdate
-                ? "arrow.up.doc.on.clipboard"
-                : plain,
-            accessibilityDescription: description
-        )
-        if hasUpdate {
-            // Coloured, so no longer a template image: the arrow alone is too small to notice in the menu bar. Blue
-            // is what the system uses for what is new.
-            icon = icon?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.systemBlue]))
-        }
-        // Falls back to the plain icon: a symbol missing on this macOS would leave the menu-bar item invisible.
-        icon = icon ?? NSImage(systemSymbolName: plain, accessibilityDescription: description)
+        let icon = StatusIcon.image(hasUpdate: hasUpdate, accessibilityDescription: description)
+
         statusItem.button?.image = icon
         // Paused is the same icon dimmed, as the system dims what is off, and not another symbol: in the menu bar
         // the icon is all that says whose item it is. It still opens the menu.
         statusItem.button?.appearsDisabled = isOnPause
-        panel.menuIcon = icon.map {
-            MenuIcon(
-                image: $0,
-                isDimmed: isOnPause,
-                label: (["\(Config.appName) Menu"] + states).joined(separator: ", ")
-            )
-        }
+        panel.menuIcon = MenuIcon(
+            image: icon,
+            isDimmed: isOnPause,
+            label: (["\(Config.appName) Menu"] + states).joined(separator: ", ")
+        )
     }
 
     // MARK: pause
