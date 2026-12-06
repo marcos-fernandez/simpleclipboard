@@ -133,6 +133,14 @@ submenu, ends it before its time. The history still opens and pastes while pause
 the pause. A pause is of this Mac only: another Mac of yours that is not paused still records what it copies, and
 what Universal Clipboard hands it from this one, and with sync between Macs that comes back here.
 
+### Copies from another device
+
+What Universal Clipboard hands this Mac from another device is named "Universal Clipboard" in the history: the app
+it was copied from is not known here. A card that already has an app keeps it, also when that content was copied
+again in another app on the other device. With sync between Macs, something new copied on another Mac of yours ends
+up under the app it was copied from there once the sync brings it; copied on an iPhone or an iPad, it stays as
+"Universal Clipboard".
+
 ## Settings
 
 "Settings…" in the menu (`⌘,` while the menu is open) opens a window with a pane per row of its sidebar (`↑` `↓`

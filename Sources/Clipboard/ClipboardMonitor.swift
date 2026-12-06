@@ -59,9 +59,10 @@ final class ClipboardMonitor {
     }
 
     private func poll() {
+        let changeCount = pasteboard.changeCount
         let recentSourceBundleIDs = recentlyDeactivated
         recentlyDeactivated.removeAll()
-        guard changes.hasCopyToRead(changeCount: pasteboard.changeCount, isPaused: { isPaused?() == true }) else {
+        guard changes.hasCopyToRead(changeCount: changeCount, isPaused: { isPaused?() == true }) else {
             return
         }
 
@@ -77,7 +78,15 @@ final class ClipboardMonitor {
         guard classification != .ignore, let capture = readCapture() else {
             return
         }
-        let source = SourceApp(bundleID: frontApp?.bundleIdentifier, name: frontApp?.localizedName)
+        // Reading what another device hands over fetches it from that device and can take a while. A copy made here
+        // meanwhile would be recorded under what was decided for the first one (its types), past the Secured and
+        // Ignored Apps; the next poll sees the new count and reads that copy instead.
+        guard pasteboard.changeCount == changeCount else {
+            return
+        }
+        let source = PasteboardClassifier.source(
+            types: types, frontApp: SourceApp(bundleID: frontApp?.bundleIdentifier, name: frontApp?.localizedName)
+        )
         captures.add(capture, source: source, concealed: classification == .concealed)
         Self.logger.debug("Read a copy, concealed=\(classification == .concealed)")
     }

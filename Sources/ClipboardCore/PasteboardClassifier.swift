@@ -25,6 +25,13 @@ public enum PasteboardClassifier {
         if !types.isDisjoint(with: ignoredTypes) {
             return .ignore
         }
+        // Before anything that goes by the app in front: it is not the app the copy was made in, which was on
+        // another device (with the screen locked it is the login window).
+        if isRemote(types: types) {
+            return types.contains(Config.concealedType)
+                ? .concealed
+                : .normal
+        }
         if let sourceBundleID, ignoredSourceBundleIDs.contains(sourceBundleID) {
             return .ignore
         }
@@ -42,5 +49,23 @@ public enum PasteboardClassifier {
             return .concealed
         }
         return .normal
+    }
+
+    /// Whether what is on the pasteboard was copied on another device.
+    static func isRemote(types: Set<String>) -> Bool {
+        types.contains(Config.remoteClipboardType)
+    }
+
+    /// Whether a source app is Universal Clipboard (`source(types:frontApp:)`), and not an app the copy was made in.
+    /// The source itself is the mark for now: nothing else in the history says where a copy came from.
+    public static func isUniversalClipboard(bundleID: String?, name: String?) -> Bool {
+        bundleID == nil && name == Config.universalClipboardName
+    }
+
+    /// What a copy is named after: the app in front, but for one made on another device, which was not made in it.
+    public static func source(types: Set<String>, frontApp: SourceApp) -> SourceApp {
+        isRemote(types: types)
+            ? SourceApp(bundleID: nil, name: Config.universalClipboardName)
+            : frontApp
     }
 }

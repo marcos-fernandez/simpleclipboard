@@ -211,8 +211,10 @@ public enum SyncMerge {
 
     /// Per content: the newest `createdAt` (it only grows) with the source app of that copy, the tag of the newest tag
     /// change and the name of the newest change of name, so a re-copy on one Mac, a tag set on another and a name
-    /// given on a third all survive. A later deletion removes the item. An item whose tag is gone goes back to the
-    /// history, dated no earlier than the tag's deletion so it does not expire at once.
+    /// given on a third all survive. The source app is that of the newest copy that is not Universal Clipboard and
+    /// was not deleted since, when there is one: what Universal Clipboard handed a Mac says nothing of the app it was
+    /// copied in, which the Mac it was copied on knows. A later deletion removes the item. An item whose tag is gone
+    /// goes back to the history, dated no earlier than the tag's deletion so it does not expire at once.
     private static func mergedItems(
         states: [SyncState], tagIDs: Set<UUID>, tagRemap: [UUID: UUID], deletions: [DeletionKey: SyncDeletion],
         concealedHashes: Set<String>
@@ -225,12 +227,27 @@ public enum SyncMerge {
         }
         var merged: [SyncItem] = []
         for (hash, versions) in candidates where !concealedHashes.contains(hash) {
-            guard let newestCopy = versions.max(by: { ($0.item.createdAt, $0.deviceID) < ($1.item.createdAt, $1.deviceID) }),
+            guard let newestCopy = versions.max(by: { copyRank($0) < copyRank($1) }),
                   let newestName = versions.max(by: { nameRank($0) < nameRank($1) }),
                   let newestTag = versions.max(by: { tagRank($0) < tagRank($1) }) else {
                 continue
             }
+            let deletedAt = deletions[DeletionKey(kind: .item, key: hash)]?.deletedAt
+            // Not a version the deletion came after (a Mac asleep still lists it): the card copied again after it
+            // starts anew, as in `HistoryStore.add`, and must not get back the app the deleted one had.
+            let newestApp = versions
+                .filter { version in
+                    let wasDeleted = deletedAt.map { $0 > version.item.lastChange } ?? false
+                    return !wasDeleted && !PasteboardClassifier.isUniversalClipboard(
+                        bundleID: version.item.sourceAppBundleID, name: version.item.sourceAppName
+                    )
+                }
+                .max(by: { copyRank($0) < copyRank($1) })
             var item = newestCopy.item
+            if let newestApp {
+                item.sourceAppBundleID = newestApp.item.sourceAppBundleID
+                item.sourceAppName = newestApp.item.sourceAppName
+            }
             item.customName = newestName.item.customName
             item.customNameChangedAt = newestName.item.customNameChangedAt
             // A tag fused into a namesake (`fusingSameNames`, or a recorded fusion) is re-pointed here, before the
@@ -239,7 +256,7 @@ public enum SyncMerge {
             item.tagID = newestTag.item.tagID.map { resolved($0, in: tagRemap) }
             item.tagChangedAt = newestTag.item.tagChangedAt
             // Checked before the orphan rule below: re-dating an orphan must not let it outlive its own deletion.
-            if let deletedAt = deletions[DeletionKey(kind: .item, key: hash)]?.deletedAt, deletedAt > item.lastChange {
+            if let deletedAt, deletedAt > item.lastChange {
                 continue
             }
             if let tagID = item.tagID, !tagIDs.contains(tagID) {
@@ -265,6 +282,11 @@ public enum SyncMerge {
             current = next
         }
         return current
+    }
+
+    /// Newest copy first; on equal times the higher device ID.
+    private static func copyRank(_ candidate: Candidate) -> (Date, String) {
+        (candidate.item.createdAt, candidate.deviceID)
     }
 
     /// Newest change of name first; on equal times having a name wins, then the higher device ID.

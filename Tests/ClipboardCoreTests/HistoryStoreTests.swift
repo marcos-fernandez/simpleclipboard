@@ -8,6 +8,8 @@ struct HistoryStoreTests {
     let clock = TestClock()
     let safari = SourceApp(bundleID: "com.apple.Safari", name: "Safari")
     let onePassword = SourceApp(bundleID: "com.1password.1password", name: "1Password")
+    /// What a copy handed over from another device is named after (`PasteboardClassifier.source`).
+    let universalClipboard = SourceApp(bundleID: nil, name: "Universal Clipboard")
 
     func makeStore() -> HistoryStore {
         HistoryStore(persistence: persistence, now: { [clock] in clock.current })
@@ -87,6 +89,51 @@ struct HistoryStoreTests {
         store.add(.text("a"), source: safari, concealed: false)
 
         #expect(store.items.map(\.text) == ["a", "b"])
+    }
+
+    // Universal Clipboard does not say the app something was copied in: the card keeps the one it had.
+    @Test func aCopyFromAnotherDeviceOfWhatTheHistoryHasKeepsTheAppOfTheCard() {
+        let store = makeStore()
+        store.add(.text("hello"), source: safari, concealed: false)
+        store.add(.text("other"), source: safari, concealed: false)
+        store.add(.text("hello"), source: universalClipboard, concealed: false)
+
+        #expect(store.items.map(\.text) == ["hello", "other"])
+        #expect(store.items[0].sourceAppBundleID == "com.apple.Safari")
+        #expect(store.items[0].sourceAppName == "Safari")
+    }
+
+    @Test func aNewCopyFromAnotherDeviceIsNamedUniversalClipboard() {
+        let store = makeStore()
+        store.add(.text("hello"), source: universalClipboard, concealed: false)
+
+        #expect(store.items[0].sourceAppBundleID == nil)
+        #expect(store.items[0].sourceAppName == "Universal Clipboard")
+    }
+
+    // Only Universal Clipboard gives way: a copy made here says the app it was made in.
+    @Test func aLaterCopyMadeHereChangesTheApp() {
+        let notes = SourceApp(bundleID: "com.apple.Notes", name: "Notes")
+        let store = makeStore()
+        store.add(.text("hello"), source: safari, concealed: false)
+        store.add(.text("hello"), source: notes, concealed: false)
+        store.add(.text("other"), source: universalClipboard, concealed: false)
+        store.add(.text("other"), source: notes, concealed: false)
+
+        #expect(store.items.map(\.sourceAppName) == ["Notes", "Notes"])
+        #expect(store.items.map(\.sourceAppBundleID) == ["com.apple.Notes", "com.apple.Notes"])
+    }
+
+    // The rule is only between plain copies: a plain card never takes the app of a concealed one.
+    @Test func aCopyFromAnotherDeviceDoesNotTakeTheAppOfAConcealedItem() {
+        let store = makeStore()
+        store.add(.text("s3cr3t"), source: onePassword, concealed: true)
+        store.add(.text("s3cr3t"), source: universalClipboard, concealed: false)
+
+        #expect(store.items.count == 1)
+        #expect(!store.items[0].isConcealed)
+        #expect(store.items[0].sourceAppBundleID == nil)
+        #expect(store.items[0].sourceAppName == "Universal Clipboard")
     }
 
     // MARK: retention
