@@ -54,6 +54,13 @@ struct SyncMergeTests {
         return ordered
     }
 
+    /// A copy a Mac recorded as Universal Clipboard handed it over (`PasteboardClassifier.source`): no bundle ID.
+    func handedOver(_ text: String, createdAgo: TimeInterval) -> SyncItem {
+        var handedOver = item(text, createdAgo: createdAgo)
+        handedOver.sourceAppName = "Universal Clipboard"
+        return handedOver
+    }
+
     // MARK: names and order
 
     // As with the tag: taking the whole item from the newest copy would lose a name given on the other Mac.
@@ -150,6 +157,62 @@ struct SyncMergeTests {
         )
         #expect(result.items.map(\.createdAt) == [at(10)])
         #expect(result.items.map(\.sourceAppName) == ["Notes"])
+    }
+
+    // Copied in an app on Mac A, handed to Mac B by Universal Clipboard: B's copy is the newest, but only A knows
+    // the app it was copied in.
+    @Test func aCopyHandedOverByUniversalClipboardKeepsTheAppOfTheMacItWasCopiedOn() {
+        let a = state("A", items: [item("hello", createdAgo: 100, app: "Safari")])
+        let b = state("B", items: [handedOver("hello", createdAgo: 10)])
+
+        let fromA = merge(a, b)
+        #expect(fromA.items.map(\.createdAt) == [at(10)])
+        #expect(fromA.items.map(\.sourceAppBundleID) == ["Safari"])
+        #expect(fromA.items.map(\.sourceAppName) == ["Safari"])
+        #expect(merge(b, a).items == fromA.items)
+    }
+
+    @Test func mergingACopyHandedOverByUniversalClipboardAgainChangesNothing() {
+        let a = state("A", items: [item("hello", createdAgo: 100, app: "Safari")])
+        let b = state("B", items: [handedOver("hello", createdAgo: 10)])
+        let first = merge(a, b)
+
+        var again = b
+        again.items = first.items
+        #expect(merge(again, a) == first)
+        #expect(merge(a, again) == first)
+    }
+
+    // Copied on an iPhone: no Mac knows the app it was copied in.
+    @Test func aCopyEveryMacWasHandedStaysUniversalClipboard() {
+        let result = merge(
+            state("A", items: [handedOver("hello", createdAgo: 100)]),
+            state("B", items: [handedOver("hello", createdAgo: 10)])
+        )
+        #expect(result.items.map(\.sourceAppBundleID) == [nil])
+        #expect(result.items.map(\.sourceAppName) == ["Universal Clipboard"])
+    }
+
+    @Test func theNewestCopyMadeInAnAppDecidesTheAppEvenWithANewerHandedOverOne() {
+        let result = merge(
+            state("A", items: [item("hello", createdAgo: 100, app: "Safari")]),
+            state("B", items: [item("hello", createdAgo: 50, app: "Notes")]),
+            state("C", items: [handedOver("hello", createdAgo: 10)])
+        )
+        #expect(result.items.map(\.createdAt) == [at(10)])
+        #expect(result.items.map(\.sourceAppName) == ["Notes"])
+    }
+
+    // Deleted on Mac A, then copied again on an iPhone, while Mac B is asleep and its file still lists the deleted
+    // card: the new one starts anew, without the app the deleted one had.
+    @Test func aCopyHandedOverAfterADeletionDoesNotTakeTheAppOfTheDeletedCard() {
+        let a = state("A", items: [handedOver("hello", createdAgo: 10)], deletions: [.item("hash-hello", at: at(50))])
+        let b = state("B", items: [item("hello", createdAgo: 100, app: "Safari")])
+
+        let fromA = merge(a, b)
+        #expect(fromA.items.map(\.sourceAppBundleID) == [nil])
+        #expect(fromA.items.map(\.sourceAppName) == ["Universal Clipboard"])
+        #expect(merge(b, a).items == fromA.items)
     }
 
     // A re-copy on one Mac and a tag set a bit earlier on the other must both survive: taking the whole item from

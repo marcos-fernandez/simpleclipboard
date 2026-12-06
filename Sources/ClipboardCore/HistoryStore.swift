@@ -123,6 +123,13 @@ public final class HistoryStore {
         let expiresAt: Date? = concealed
             ? createdAt.addingTimeInterval(concealedLifetime)
             : nil
+        // What Universal Clipboard hands over does not say the app it was copied in, so a card that has one keeps
+        // it; the sync merge does the same, so the rule is one with and without sync.
+        let keepsPreviousSource = !concealed && previous?.isConcealed == false
+            && PasteboardClassifier.isUniversalClipboard(bundleID: source.bundleID, name: source.name)
+        let itemSource = keepsPreviousSource
+            ? SourceApp(bundleID: previous?.sourceAppBundleID, name: previous?.sourceAppName)
+            : source
         var item: ClipItem
 
         switch content {
@@ -132,12 +139,12 @@ public final class HistoryStore {
             }
             item = ClipItem(
                 createdAt: createdAt, kind: .text, text: text, imageFileName: nil,
-                contentHash: hash, source: source, isConcealed: concealed, expiresAt: expiresAt
+                contentHash: hash, source: itemSource, isConcealed: concealed, expiresAt: expiresAt
             )
         case .image(let data) where concealed:
             item = ClipItem(
                 createdAt: createdAt, kind: .image, text: nil, imageFileName: nil, inMemoryImage: data,
-                contentHash: hash, source: source, isConcealed: true, expiresAt: expiresAt
+                contentHash: hash, source: itemSource, isConcealed: true, expiresAt: expiresAt
             )
         case .image(let data):
             let fileName = "\(hash).png"
@@ -149,7 +156,7 @@ public final class HistoryStore {
             }
             item = ClipItem(
                 createdAt: createdAt, kind: .image, text: nil, imageFileName: fileName,
-                contentHash: hash, source: source, isConcealed: false, expiresAt: nil
+                contentHash: hash, source: itemSource, isConcealed: false, expiresAt: nil
             )
         }
 
