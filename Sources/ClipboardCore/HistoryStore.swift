@@ -466,15 +466,7 @@ public final class HistoryStore {
             let tagged = items.filter { $0.tagID == tagID }
             pool = tags.first { $0.id == tagID }?.ordered(tagged) ?? tagged
         }
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return pool
-        }
-        // By its name too: it is what the user called it, and all there is to find an image by.
-        return pool.filter { item in
-            !item.isConcealed
-                && [item.text, item.customName].contains { $0?.localizedStandardContains(trimmed) ?? false }
-        }
+        return pool.filter(SearchQuery(query).matches)
     }
 
     public func imageData(for item: ClipItem) -> Data? {

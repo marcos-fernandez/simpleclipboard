@@ -98,6 +98,11 @@ The header of a card has the colour of its tag or, without one, that of the icon
 to that icon; it stays grey for an icon without a colour of its own, a grey one or one of several colours. The cards
 are black in the dark appearance of the system and white in the light one.
 
+The search looks in the text of the cards and in their names. `app:Name` keeps only what was copied from an app
+whose name contains `Name` (case and accents ignored), images included; quote a name with spaces
+(`app:"visual studio"`), add more than one term for any of several apps, and add words to look for them too
+(`app:safari invoice`).
+
 A search, and the tab it was made in, are still there when the history is opened again, until a card is picked:
 closing it by mistake does not lose them.
 

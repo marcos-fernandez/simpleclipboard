@@ -8,6 +8,8 @@ struct HistoryStoreTests {
     let clock = TestClock()
     let safari = SourceApp(bundleID: "com.apple.Safari", name: "Safari")
     let onePassword = SourceApp(bundleID: "com.1password.1password", name: "1Password")
+    let notes = SourceApp(bundleID: "com.apple.Notes", name: "Notes")
+    let vsCode = SourceApp(bundleID: "com.microsoft.VSCode", name: "Visual Studio Code")
 
     func makeStore() -> HistoryStore {
         HistoryStore(persistence: persistence, now: { [clock] in clock.current })
@@ -212,6 +214,79 @@ struct HistoryStoreTests {
         store.add(.text("hello"), source: safari, concealed: false)
 
         #expect(store.search("  ").count == 2)
+    }
+
+    @Test func searchWithoutAppTermIgnoresTheAppName() {
+        let store = makeStore()
+        store.add(.text("hello"), source: safari, concealed: false)
+        store.add(.text("open safari tomorrow"), source: notes, concealed: false)
+
+        #expect(store.search("safari").map(\.text) == ["open safari tomorrow"])
+    }
+
+    @Test func appTermKeepsOnlyItemsCopiedFromThatApp() {
+        let store = makeStore()
+        store.add(.text("hello"), source: safari, concealed: false)
+        store.add(.text("open safari tomorrow"), source: notes, concealed: false)
+        store.add(.image(Data([1])), source: safari, concealed: false)
+
+        let results = store.search("app:SAFA")
+
+        #expect(results.map(\.sourceAppName) == ["Safari", "Safari"])
+        #expect(results.map(\.kind) == [.image, .text])
+    }
+
+    @Test func appTermAndTextMustBothMatch() {
+        let store = makeStore()
+        store.add(.text("invoice april"), source: safari, concealed: false)
+        store.add(.text("invoice may"), source: notes, concealed: false)
+        store.add(.text("hello"), source: safari, concealed: false)
+
+        #expect(store.search("app:safari invoice").map(\.text) == ["invoice april"])
+    }
+
+    @Test func anyOfSeveralAppTermsMatches() {
+        let store = makeStore()
+        store.add(.text("a"), source: safari, concealed: false)
+        store.add(.text("b"), source: notes, concealed: false)
+        store.add(.text("c"), source: onePassword, concealed: false)
+
+        #expect(store.search("app:safari app:notes").map(\.text) == ["b", "a"])
+    }
+
+    @Test func appTermMatchesAQuotedNameWithSpaces() {
+        let store = makeStore()
+        store.add(.text("func main()"), source: vsCode, concealed: false)
+        store.add(.text("hello"), source: safari, concealed: false)
+
+        #expect(store.search("app:\"visual studio\"").map(\.text) == ["func main()"])
+    }
+
+    @Test func appTermStillFindsARenamedCardByItsApp() throws {
+        // The header shows the name instead of the app, but the item was still copied from it.
+        let store = makeStore()
+        let item = try #require(store.add(.text("hello"), source: safari, concealed: false))
+        store.renameItem(id: item.id, name: "Greeting")
+
+        #expect(store.search("app:safari").map(\.customName) == ["Greeting"])
+        #expect(store.search("app:greeting").isEmpty)
+    }
+
+    @Test func itemsWithoutAnAppNameNeverMatchAnAppTerm() {
+        let store = makeStore()
+        store.add(.text("hello"), source: SourceApp(bundleID: nil, name: nil), concealed: false)
+
+        #expect(store.search("app:unknown").isEmpty)
+    }
+
+    @Test func appTermAloneShowsConcealedItemsOfThatApp() {
+        // The card already shows its app with the field empty: filtering by it reveals nothing of the content.
+        let store = makeStore()
+        store.add(.text("s3cr3t"), source: onePassword, concealed: true)
+        store.add(.text("hello"), source: safari, concealed: false)
+
+        #expect(store.search("app:1password").count == 1)
+        #expect(store.search("app:1password s3cr").isEmpty)
     }
 
     // The panel asks for the results on every body pass and on every key press: each search reads every text (up to
